@@ -1,103 +1,211 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import { MainLayout } from '@/components/main-layout';
+import { useApp } from '@/lib/context';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { Plus, Archive, FolderOpen, Pencil, Trash2, ArchiveRestore } from 'lucide-react';
+import { useState } from 'react';
+import { ProjectDialog } from '@/components/project-dialog';
+import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog';
+import { Project } from '@/lib/types';
+import { toast } from 'sonner';
+import Link from 'next/link';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { format } from 'date-fns';
+import { PageHeader } from '@/components/page-header';
+
+export default function ProjectsPage() {
+  const { data, deleteProject, archiveProject, unarchiveProject } = useApp();
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null);
+
+  const activeProjects = data.projects.filter(p => !p.archived);
+  const archivedProjects = data.projects.filter(p => p.archived);
+
+  const handleDelete = () => {
+    if (deletingProject) {
+      deleteProject(deletingProject.id);
+      toast.success('Project deleted successfully');
+      setDeletingProject(null);
+    }
+  };
+
+  const handleArchive = (project: Project) => {
+    archiveProject(project.id);
+    toast.success('Project archived successfully');
+  };
+
+  const handleUnarchive = (project: Project) => {
+    unarchiveProject(project.id);
+    toast.success('Project restored successfully');
+  };
+
+  const ProjectCard = ({ project, isArchived }: { project: Project; isArchived: boolean }) => {
+    const workflows = data.workflows.filter(w => w.projectIds.includes(project.id));
+    const prompts = data.prompts.filter(p => p.projectId === project.id);
+
+    return (
+      <Card className="hover:shadow-md transition-shadow">
+        <CardHeader>
+          <div className="flex items-start justify-between">
+            <div className="flex-1">
+              <CardTitle className="flex items-center gap-2">
+                <FolderOpen className="h-5 w-5" />
+                {project.name}
+              </CardTitle>
+              <CardDescription className="mt-2">{project.description}</CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="flex gap-4 text-sm text-muted-foreground">
+            <span>{workflows.length} workflows</span>
+            <span>{prompts.length} prompts</span>
+          </div>
+          <div className="mt-2 text-xs text-muted-foreground">
+            Updated {format(new Date(project.updatedAt), 'MMM d, yyyy')}
+          </div>
+        </CardContent>
+        <CardFooter className="flex justify-between">
+          <Link href={`/projects/${project.id}`}>
+            <Button variant="outline" size="sm">
+              View Details
+            </Button>
+          </Link>
+          <div className="flex gap-2">
+            {!isArchived ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setEditingProject(project)}
+                >
+                  <Pencil className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => handleArchive(project)}
+                >
+                  <Archive className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setDeletingProject(project)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => handleUnarchive(project)}
+                >
+                  <ArchiveRestore className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setDeletingProject(project)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </>
+            )}
+          </div>
+        </CardFooter>
+      </Card>
+    );
+  };
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <MainLayout>
+      <PageHeader
+        title="Projects"
+        description="Organize your AI workflows, prompts, and tools by project"
+        actionLabel="New Project"
+        onAction={() => setIsCreateDialogOpen(true)}
+      />
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+      <Tabs defaultValue="active" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="active">
+            Active Projects ({activeProjects.length})
+          </TabsTrigger>
+          <TabsTrigger value="archived">
+            Archived ({archivedProjects.length})
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="active" className="space-y-4">
+          {activeProjects.length === 0 ? (
+            <Card>
+              <CardContent className="flex flex-col items-center justify-center py-12">
+                <FolderOpen className="h-12 w-12 text-muted-foreground mb-4" />
+                <p className="text-lg font-medium mb-2">No active projects</p>
+                <p className="text-sm text-muted-foreground mb-4">
+                  Create your first project to get started
+                </p>
+                <Button onClick={() => setIsCreateDialogOpen(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Create Project
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {activeProjects.map(project => (
+                <ProjectCard key={project.id} project={project} isArchived={false} />
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="archived" className="space-y-4">
+          {archivedProjects.length === 0 ? (
+            <Card>
+              <CardContent className="flex flex-col items-center justify-center py-12">
+                <Archive className="h-12 w-12 text-muted-foreground mb-4" />
+                <p className="text-lg font-medium mb-2">No archived projects</p>
+                <p className="text-sm text-muted-foreground">
+                  Archived projects will appear here
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {archivedProjects.map(project => (
+                <ProjectCard key={project.id} project={project} isArchived={true} />
+              ))}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      <ProjectDialog
+        open={isCreateDialogOpen || !!editingProject}
+        onOpenChange={(open) => {
+          if (!open) {
+            setIsCreateDialogOpen(false);
+            setEditingProject(null);
+          }
+        }}
+        project={editingProject}
+      />
+
+      <DeleteConfirmationDialog
+        open={!!deletingProject}
+        onOpenChange={() => setDeletingProject(null)}
+        onConfirm={handleDelete}
+        title="Delete Project"
+        itemName={deletingProject?.name}
+        description="This will also delete all associated workflows and unlink prompts. This action cannot be undone."
+      />
+    </MainLayout>
   );
 }

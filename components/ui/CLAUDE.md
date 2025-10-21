@@ -1,0 +1,5 @@
+# Shadcn/ui components
+
+## Rules
+
+- DO NOT CREATE NEW COMPONENTS OR CHANGE EXISTING COMPONENTS
