@@ -20,23 +20,35 @@ import {
 } from "./types";
 import {
   loadData,
-  saveData,
   createProject,
   updateProject as updateProjectHelper,
+  saveProject,
+  deleteProject as deleteProjectDB,
   createAITool,
   updateAITool as updateAIToolHelper,
+  saveAITool,
+  deleteAITool as deleteAIToolDB,
   createPrompt,
   updatePrompt as updatePromptHelper,
+  savePrompt,
+  deletePrompt as deletePromptDB,
   createWorkflow,
   updateWorkflow as updateWorkflowHelper,
+  saveWorkflow,
+  deleteWorkflow as deleteWorkflowDB,
   createService,
   updateService as updateServiceHelper,
+  saveService,
+  deleteService as deleteServiceDB,
   createTechStack,
   updateTechStack as updateTechStackHelper,
+  saveTechStack,
+  deleteTechStack as deleteTechStackDB,
   createTemplate,
   updateTemplate as updateTemplateHelper,
-} from "./storage";
-import { debounce } from "./utils";
+  saveTemplate,
+  deleteTemplate as deleteTemplateDB,
+} from "./storage-db";
 import { toast } from "sonner";
 
 interface AppContextType {
@@ -111,59 +123,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Load data on mount
   useEffect(() => {
-    try {
-      const loadedData = loadData();
-      setData(loadedData);
-    } catch (error) {
-      console.error("Error loading data:", error);
-      // Initialize with empty data if loading fails
-      setData({
-        projects: [],
-        tools: [],
-        prompts: [],
-        workflows: [],
-        services: [],
-        techStack: [],
-        templates: [],
-      });
-    } finally {
-      setIsLoading(false);
+    async function loadInitialData() {
+      try {
+        const loadedData = await loadData();
+        setData(loadedData);
+      } catch (error) {
+        console.error("Error loading data:", error);
+        toast.error("Failed to load data from database");
+        // Initialize with empty data if loading fails
+        setData({
+          projects: [],
+          tools: [],
+          prompts: [],
+          workflows: [],
+          services: [],
+          techStack: [],
+          templates: [],
+        });
+      } finally {
+        setIsLoading(false);
+      }
     }
+
+    loadInitialData();
   }, []);
 
-  // Debounced save function with error handling
-  useEffect(() => {
-    // Skip save on initial load
-    if (!data || isLoading || isInitialLoad.current) {
-      if (data && !isLoading) {
-        isInitialLoad.current = false;
-      }
-      return;
-    }
-
-    // Create debounced save with 500ms delay
-    const { debouncedFn, cleanup } = debounce((dataToSave: AppData) => {
-      try {
-        saveData(dataToSave);
-      } catch (error) {
-        console.error("Failed to save data:", error);
-        if (error instanceof Error) {
-          toast.error(`Failed to save: ${error.message}`);
-        } else {
-          toast.error("Failed to save data to localStorage");
-        }
-      }
-    }, 500);
-
-    // Call debounced save
-    debouncedFn(data);
-
-    // Cleanup on unmount or before next effect
-    return cleanup;
-  }, [data, isLoading]);
-
   // Project operations
-  const addProject = (
+  const addProject = async (
     projectData: Omit<Project, "id" | "createdAt" | "updatedAt" | "archived">,
   ) => {
     const newProject = createProject(projectData);
@@ -174,10 +160,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
         projects: [...prev.projects, newProject],
       };
     });
+
+    try {
+      await saveProject(newProject, true);
+    } catch (error) {
+      console.error("Failed to save project:", error);
+      toast.error("Failed to save project to database");
+      // Revert optimistic update
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          projects: prev.projects.filter((p) => p.id !== newProject.id),
+        };
+      });
+    }
   };
 
-  const updateProject = (project: Project) => {
+  const updateProject = async (project: Project) => {
     const updatedProject = updateProjectHelper(project);
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -187,9 +189,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      await saveProject(updatedProject, false);
+    } catch (error) {
+      console.error("Failed to update project:", error);
+      toast.error("Failed to update project in database");
+      // Revert to old data
+      if (oldData) setData(oldData);
+    }
   };
 
-  const deleteProject = (id: string) => {
+  const deleteProject = async (id: string) => {
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -211,9 +223,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      await deleteProjectDB(id);
+    } catch (error) {
+      console.error("Failed to delete project:", error);
+      toast.error("Failed to delete project from database");
+      // Revert to old data
+      if (oldData) setData(oldData);
+    }
   };
 
-  const archiveProject = (id: string) => {
+  const archiveProject = async (id: string) => {
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -225,9 +247,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      const project = data?.projects.find((p) => p.id === id);
+      if (project) {
+        await saveProject({ ...project, archived: true, updatedAt: new Date().toISOString() }, false);
+      }
+    } catch (error) {
+      console.error("Failed to archive project:", error);
+      toast.error("Failed to archive project");
+      if (oldData) setData(oldData);
+    }
   };
 
-  const unarchiveProject = (id: string) => {
+  const unarchiveProject = async (id: string) => {
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -239,10 +273,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      const project = data?.projects.find((p) => p.id === id);
+      if (project) {
+        await saveProject({ ...project, archived: false, updatedAt: new Date().toISOString() }, false);
+      }
+    } catch (error) {
+      console.error("Failed to unarchive project:", error);
+      toast.error("Failed to unarchive project");
+      if (oldData) setData(oldData);
+    }
   };
 
   // AI Tool operations
-  const addTool = (
+  const addTool = async (
     toolData: Omit<AITool, "id" | "createdAt" | "updatedAt">,
   ) => {
     const newTool = createAITool(toolData);
@@ -253,10 +298,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         tools: [...prev.tools, newTool],
       };
     });
+
+    try {
+      await saveAITool(newTool, true);
+    } catch (error) {
+      console.error("Failed to save tool:", error);
+      toast.error("Failed to save tool to database");
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          tools: prev.tools.filter((t) => t.id !== newTool.id),
+        };
+      });
+    }
   };
 
-  const updateTool = (tool: AITool) => {
+  const updateTool = async (tool: AITool) => {
     const updatedTool = updateAIToolHelper(tool);
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -264,9 +324,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         tools: prev.tools.map((t) => (t.id === tool.id ? updatedTool : t)),
       };
     });
+
+    try {
+      await saveAITool(updatedTool, false);
+    } catch (error) {
+      console.error("Failed to update tool:", error);
+      toast.error("Failed to update tool in database");
+      if (oldData) setData(oldData);
+    }
   };
 
-  const deleteTool = (id: string) => {
+  const deleteTool = async (id: string) => {
     // Check if tool is used in any workflows
     const workflowsUsingTool =
       data?.workflows.filter((w) => w.steps.some((s) => s.toolId === id)) || [];
@@ -291,6 +359,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -298,10 +367,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         tools: prev.tools.filter((t) => t.id !== id),
       };
     });
+
+    try {
+      await deleteAIToolDB(id);
+    } catch (error) {
+      console.error("Failed to delete tool:", error);
+      toast.error("Failed to delete tool from database");
+      if (oldData) setData(oldData);
+    }
   };
 
   // Prompt operations
-  const addPrompt = (promptData: {
+  const addPrompt = async (promptData: {
     projectId?: string;
     title: string;
     tags: string[];
@@ -318,10 +395,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         prompts: [...prev.prompts, newPrompt],
       };
     });
+
+    try {
+      await savePrompt(newPrompt, true);
+    } catch (error) {
+      console.error("Failed to save prompt:", error);
+      toast.error("Failed to save prompt to database");
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          prompts: prev.prompts.filter((p) => p.id !== newPrompt.id),
+        };
+      });
+    }
   };
 
-  const updatePrompt = (prompt: Prompt) => {
+  const updatePrompt = async (prompt: Prompt) => {
     const updatedPrompt = updatePromptHelper(prompt);
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -331,9 +423,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      await savePrompt(updatedPrompt, false);
+    } catch (error) {
+      console.error("Failed to update prompt:", error);
+      toast.error("Failed to update prompt in database");
+      if (oldData) setData(oldData);
+    }
   };
 
-  const deletePrompt = (id: string) => {
+  const deletePrompt = async (id: string) => {
     // Check if prompt is used in any workflows
     const workflowsUsingPrompt =
       data?.workflows.filter((w) => w.steps.some((s) => s.promptId === id)) ||
@@ -359,6 +459,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -366,9 +467,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         prompts: prev.prompts.filter((p) => p.id !== id),
       };
     });
+
+    try {
+      await deletePromptDB(id);
+    } catch (error) {
+      console.error("Failed to delete prompt:", error);
+      toast.error("Failed to delete prompt from database");
+      if (oldData) setData(oldData);
+    }
   };
 
-  const revertPromptToVersion = (promptId: string, versionId: string) => {
+  const revertPromptToVersion = async (promptId: string, versionId: string) => {
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -385,10 +495,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }),
       };
     });
+
+    try {
+      const prompt = data?.prompts.find((p) => p.id === promptId);
+      if (prompt) {
+        await savePrompt({ ...prompt, currentVersionId: versionId, updatedAt: new Date().toISOString() }, false);
+      }
+    } catch (error) {
+      console.error("Failed to revert prompt:", error);
+      toast.error("Failed to revert prompt version");
+      if (oldData) setData(oldData);
+    }
   };
 
   // Workflow operations
-  const addWorkflow = (
+  const addWorkflow = async (
     workflowData: Omit<Workflow, "id" | "createdAt" | "updatedAt">,
   ) => {
     const newWorkflow = createWorkflow(workflowData);
@@ -399,10 +520,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         workflows: [...prev.workflows, newWorkflow],
       };
     });
+
+    try {
+      await saveWorkflow(newWorkflow, true);
+    } catch (error) {
+      console.error("Failed to save workflow:", error);
+      toast.error("Failed to save workflow to database");
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          workflows: prev.workflows.filter((w) => w.id !== newWorkflow.id),
+        };
+      });
+    }
   };
 
-  const updateWorkflow = (workflow: Workflow) => {
+  const updateWorkflow = async (workflow: Workflow) => {
     const updatedWorkflow = updateWorkflowHelper(workflow);
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -412,9 +548,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      await saveWorkflow(updatedWorkflow, false);
+    } catch (error) {
+      console.error("Failed to update workflow:", error);
+      toast.error("Failed to update workflow in database");
+      if (oldData) setData(oldData);
+    }
   };
 
-  const deleteWorkflow = (id: string) => {
+  const deleteWorkflow = async (id: string) => {
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -422,10 +567,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         workflows: prev.workflows.filter((w) => w.id !== id),
       };
     });
+
+    try {
+      await deleteWorkflowDB(id);
+    } catch (error) {
+      console.error("Failed to delete workflow:", error);
+      toast.error("Failed to delete workflow from database");
+      if (oldData) setData(oldData);
+    }
   };
 
   // Service operations
-  const addService = (
+  const addService = async (
     serviceData: Omit<Service, "id" | "createdAt" | "updatedAt">,
   ) => {
     const newService = createService(serviceData);
@@ -436,10 +589,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         services: [...prev.services, newService],
       };
     });
+
+    try {
+      await saveService(newService, true);
+    } catch (error) {
+      console.error("Failed to save service:", error);
+      toast.error("Failed to save service to database");
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          services: prev.services.filter((s) => s.id !== newService.id),
+        };
+      });
+    }
   };
 
-  const updateService = (service: Service) => {
+  const updateService = async (service: Service) => {
     const updatedService = updateServiceHelper(service);
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -449,9 +617,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      await saveService(updatedService, false);
+    } catch (error) {
+      console.error("Failed to update service:", error);
+      toast.error("Failed to update service in database");
+      if (oldData) setData(oldData);
+    }
   };
 
-  const deleteService = (id: string) => {
+  const deleteService = async (id: string) => {
     // Check if service is referenced in any templates
     const templatesUsingService =
       data?.templates.filter((t) => t.serviceIds.includes(id)) || [];
@@ -464,6 +640,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -471,10 +648,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         services: prev.services.filter((s) => s.id !== id),
       };
     });
+
+    try {
+      await deleteServiceDB(id);
+    } catch (error) {
+      console.error("Failed to delete service:", error);
+      toast.error("Failed to delete service from database");
+      if (oldData) setData(oldData);
+    }
   };
 
   // Tech Stack operations
-  const addTechStack = (
+  const addTechStack = async (
     techStackData: Omit<TechStack, "id" | "createdAt" | "updatedAt">,
   ) => {
     const newTechStack = createTechStack(techStackData);
@@ -485,10 +670,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         techStack: [...prev.techStack, newTechStack],
       };
     });
+
+    try {
+      await saveTechStack(newTechStack, true);
+    } catch (error) {
+      console.error("Failed to save tech stack:", error);
+      toast.error("Failed to save tech stack to database");
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          techStack: prev.techStack.filter((t) => t.id !== newTechStack.id),
+        };
+      });
+    }
   };
 
-  const updateTechStack = (techStack: TechStack) => {
+  const updateTechStack = async (techStack: TechStack) => {
     const updatedTechStack = updateTechStackHelper(techStack);
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -498,9 +698,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      await saveTechStack(updatedTechStack, false);
+    } catch (error) {
+      console.error("Failed to update tech stack:", error);
+      toast.error("Failed to update tech stack in database");
+      if (oldData) setData(oldData);
+    }
   };
 
-  const deleteTechStack = (id: string) => {
+  const deleteTechStack = async (id: string) => {
     // Check if tech stack is referenced in any templates
     const templatesUsingTechStack =
       data?.templates.filter((t) => t.techStackIds.includes(id)) || [];
@@ -515,6 +723,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -522,10 +731,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         techStack: prev.techStack.filter((t) => t.id !== id),
       };
     });
+
+    try {
+      await deleteTechStackDB(id);
+    } catch (error) {
+      console.error("Failed to delete tech stack:", error);
+      toast.error("Failed to delete tech stack from database");
+      if (oldData) setData(oldData);
+    }
   };
 
   // Template operations
-  const addTemplate = (
+  const addTemplate = async (
     templateData: Omit<Template, "id" | "createdAt" | "updatedAt">,
   ) => {
     const newTemplate = createTemplate(templateData);
@@ -536,10 +753,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         templates: [...prev.templates, newTemplate],
       };
     });
+
+    try {
+      await saveTemplate(newTemplate, true);
+    } catch (error) {
+      console.error("Failed to save template:", error);
+      toast.error("Failed to save template to database");
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          templates: prev.templates.filter((t) => t.id !== newTemplate.id),
+        };
+      });
+    }
   };
 
-  const updateTemplate = (template: Template) => {
+  const updateTemplate = async (template: Template) => {
     const updatedTemplate = updateTemplateHelper(template);
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -549,9 +781,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
+
+    try {
+      await saveTemplate(updatedTemplate, false);
+    } catch (error) {
+      console.error("Failed to update template:", error);
+      toast.error("Failed to update template in database");
+      if (oldData) setData(oldData);
+    }
   };
 
-  const deleteTemplate = (id: string) => {
+  const deleteTemplate = async (id: string) => {
+    const oldData = data;
     setData((prev) => {
       if (!prev) return prev;
       return {
@@ -559,6 +800,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         templates: prev.templates.filter((t) => t.id !== id),
       };
     });
+
+    try {
+      await deleteTemplateDB(id);
+    } catch (error) {
+      console.error("Failed to delete template:", error);
+      toast.error("Failed to delete template from database");
+      if (oldData) setData(oldData);
+    }
   };
 
   // Don't render context until data is loaded

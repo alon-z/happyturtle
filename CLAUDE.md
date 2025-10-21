@@ -4,35 +4,45 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-HappyTurtle is an AI Workflow Manager for developers - a personal knowledge base to document, reproduce, and optimize AI usage in software development. Built with Next.js 15, React 19, TypeScript, and Tailwind CSS.
+HappyTurtle is an AI Workflow Manager for developers - a personal knowledge base to document, reproduce, and optimize AI usage in software development. Built with Next.js 15, React 19, TypeScript, Drizzle ORM, and PostgreSQL.
 
 ## Development Commands
 
 ```bash
-# Install dependencies (using Bun package manager)
-bun install
+# Install dependencies
+npm install
 
 # Run development server with Turbopack
-bun dev
+npm run dev
 
 # Build for production with Turbopack
-bun build
+npm run build
 
 # Start production server
-bun start
+npm start
 
 # Run linting
-bun lint
+npm run lint
+
+# Database commands
+npm run db:generate   # Generate migration files from schema
+npm run db:push       # Push schema to database (quick setup)
+npm run db:studio     # Open Drizzle Studio (database browser)
 ```
 
 ## Architecture Overview
 
 ### Core Data Flow
-The application uses a React Context-based state management system with localStorage persistence:
+The application uses a React Context-based state management system with PostgreSQL persistence:
 
-1. **Context Provider** (`lib/context.tsx`): Global state management wrapping the entire application
-2. **Storage Layer** (`lib/storage.ts`): Handles localStorage operations with automatic data migration
-3. **Type System** (`lib/types.ts`): Defines all data models and interfaces
+1. **Context Provider** (`lib/context.tsx`): Global state management with optimistic updates and error handling
+2. **Storage Layer** (`lib/storage-db.ts`): Handles database operations via API calls
+3. **API Routes** (`app/api/data/route.ts`): RESTful endpoints for all CRUD operations
+4. **Database Operations** (`lib/db/operations.ts`): Drizzle ORM query functions
+5. **Database Schema** (`lib/db/schema.ts`): PostgreSQL schema definitions using Drizzle ORM
+6. **Type System** (`lib/types.ts`): Defines all data models and interfaces
+
+**Legacy:** The old localStorage-based storage layer (`lib/storage.ts`) is kept for reference but no longer used.
 
 ### Key Data Models
 
@@ -67,16 +77,19 @@ The application uses a React Context-based state management system with localSto
 ## Key Implementation Details
 
 ### State Management Pattern
-All CRUD operations follow a consistent pattern through the context provider:
-1. Components call context methods (e.g., `addProject`, `updateTool`)
-2. Context updates local state and triggers localStorage save
-3. UI automatically re-renders with updated data
+All CRUD operations follow an optimistic update pattern:
+1. Components call async context methods (e.g., `addProject`, `updateTool`)
+2. Context immediately updates local state (optimistic update)
+3. Context makes API call to persist changes to database
+4. On error, context reverts to previous state and shows error toast
+5. UI automatically re-renders with updated data
 
-### Data Migrations
-The storage layer includes automatic migrations for:
-- Converting old prompt format to versioned format
-- Migrating single-project workflows to multi-project support
-- Ensuring new data arrays exist (services, techStack, templates)
+### Database Architecture
+The PostgreSQL database uses Drizzle ORM with the following structure:
+- **Core tables**: projects, ai_tools, prompts, prompt_versions, workflows, workflow_steps, services, tech_stack, templates
+- **Association tables**: workflow_projects (many-to-many), template_* (many-to-many relationships)
+- **Schema migrations**: Managed by Drizzle Kit in the `/drizzle` directory
+- **Connection**: Direct PostgreSQL connection to Supabase (not using REST API)
 
 ### Tag System
 Implements intelligent autocomplete across Tools and Prompts to maintain consistent taxonomy and prevent tag fragmentation. Tags are used for filtering and organization.
@@ -100,11 +113,14 @@ Uses Shadcn/ui components with Radix UI primitives:
 ### Review Files
 The `/reviews` folder contains project reviews and should NOT be modified unless specifically requested. These are read-only reference documents.
 
-### LocalStorage Key
-Data is persisted under the key `happyturtle_app_data` in browser localStorage.
+### Environment Variables
+The application requires a `DATABASE_URL` environment variable in `.env.local` for database connectivity. See `DATABASE_SETUP.md` for complete setup instructions.
 
 ### ID Generation
 Uses timestamp + random string pattern: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
 
 ### Rating System
 All major entities (Tools, Prompts, Workflows) use a 1-5 star rating system for quality tracking.
+
+### API Error Handling
+All database operations include error handling with toast notifications. Failed operations are automatically reverted using optimistic update rollback.
